@@ -208,8 +208,10 @@ export function registerStageRoutes(app: FastifyInstance, env: Env): void {
                  from live_objectives o where o.stage_id = s.id) as objectives
          from stages s
          left join stage_progress sp on sp.user_id = $1 and sp.stage_id = s.id
-        where s.published or $2
-        order by s.ordinal`,
+        where (s.published or $2)
+          -- CS2a: one book per subject, the class's (else the default); a teacher, their subjects' books
+          and s.id in (select stages_read_by($1))
+        order by s.ordinal, s.id`,
       [id.userId, staff],
     );
 
@@ -309,7 +311,7 @@ export function registerStageRoutes(app: FastifyInstance, env: Env): void {
       `select s.*, sp.mastery, is_stage_unlocked($1, s.id) as unlocked
          from stages s
          left join stage_progress sp on sp.user_id = $1 and sp.stage_id = s.id
-        where s.id = $2`,
+        where s.id = $2 and s.id in (select stages_read_by($1))`, // CS2a: another book's chapter does not exist
       [id.userId, stageId],
     );
     const stage = rows[0];
@@ -491,9 +493,9 @@ export function registerStageRoutes(app: FastifyInstance, env: Env): void {
 
       const { rows } = await app.db.query<{ gradeable: boolean; published: boolean; unlocked: boolean; next: string | null }>(
         `select s.gradeable, s.published, is_stage_unlocked($1, s.id) as unlocked,
-                (select n.id from stages n where n.published and n.ordinal > s.ordinal
+                (select n.id from stages n where n.published and n.book_id = s.book_id and n.ordinal > s.ordinal
                   order by n.ordinal limit 1) as next
-           from stages s where s.id = $2`,
+           from stages s where s.id = $2 and s.id in (select stages_read_by($1))`,
         [id.userId, stageId],
       );
       const stage = rows[0];
@@ -525,6 +527,7 @@ export function registerStageRoutes(app: FastifyInstance, env: Env): void {
          join stages s on s.id = o.stage_id
          left join stage_progress sp on sp.user_id = $1 and sp.stage_id = o.stage_id
         where o.level is not null and o.competency is not null and s.published
+          and s.id in (select stages_read_by($1))
         group by o.level, o.competency`,
       [id.userId],
     );

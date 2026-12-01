@@ -160,6 +160,12 @@ export async function startAttempt(
      * after it. A final spans the course and is governed by its window.
      */
     if (blueprint.scope !== "final" && blueprint.stageId) {
+      // CS2a: another book's check does not exist to this student (as RLS `as_read` shows them).
+      const { rows: book } = await client.query(
+        "select exists (select 1 from stages_read_by($1::uuid) s where s = $2) as ok",
+        [opts.userId, blueprint.stageId],
+      );
+      if (book[0]?.ok !== true) throw errors.notFound("That assessment does not exist.");
       const { rows: lock } = await client.query(
         "select is_stage_unlocked($1, $2) as ok",
         [opts.userId, blueprint.stageId],

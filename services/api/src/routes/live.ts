@@ -180,8 +180,9 @@ export function registerLiveRoutes(app: FastifyInstance, env: Env): void {
            from items i
            join stages st on st.id = i.stage_id
            left join live_objectives o on o.id = i.objective_id
-          where i.status = 'live'
+          where i.status = 'live' and i.stage_id in (select stages_read_by($1)) -- CS2a
           order by i.stage_id, i.slug`,
+        [id.userId],
       ),
       // A question is put to a class this teacher holds and that has not ended; the admin's reading
       // of someone else's class does not let them start one in it.
@@ -224,8 +225,9 @@ export function registerLiveRoutes(app: FastifyInstance, env: Env): void {
 
     const session = await withTransaction(app.db, async (client) => {
       const item = await client.query(
-        `select id::text as id, slug, status::text as status, stage_id from items where id = $1`,
-        [b.itemId],
+        `select id::text as id, slug, status::text as status, stage_id from items
+          where id = $1 and stage_id in (select stages_read_by($2))`, // CS2a
+        [b.itemId, id.userId],
       );
       const it = item.rows[0];
       if (!it) throw errors.notFound("No such item.");

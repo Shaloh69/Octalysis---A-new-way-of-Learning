@@ -1,0 +1,10 @@
+import { readFileSync } from "node:fs";
+import { collisions, topicNode, type Topic } from "../apps/console/src/lib/editor-doc";
+const text = readFileSync("D:/Projects-Shem/Websites/2026-2027/Octalysis/content/stages/10.draft.md", "utf8").replace(/\r\n/g, "\n").replace(/^---\n[\s\S]*?\n---\n/, "");
+const heads = [...text.matchAll(/<!-- block: ([^>]*?)-->/g)];
+const parts = text.split(/<!-- block: [^>]*-->/).slice(1);
+const i = 4;
+const kind = heads[i]![1]!.trim().split(/\s+/)[0];
+const t: Topic = { id: null, kind: kind as Topic["kind"], body: parts[i]!.trim(), meta: {} };
+console.log(kind); console.log(t.body.slice(0, 500)); console.log(collisions(t));
+console.log(JSON.stringify(topicNode(t)).slice(0, 700));

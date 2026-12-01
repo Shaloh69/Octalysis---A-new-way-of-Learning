@@ -28,7 +28,8 @@ export async function loadGradebookInput(db: Db, scope: StaffScope): Promise<Gra
   const ap: unknown[] = [];
   const examReach = sectionFilter(scope, "read", "a.section_id", ap);
   const [stages, checks, exams, examScores, submissions, moons, moonScores] = await Promise.all([
-    db.query("select id, title from stages where gradeable order by ordinal"),
+    // CS2a: the chapters of the books the teacher reads (their subjects'; the admin's, every book).
+    db.query("select id, title from stages where gradeable and id in (select stages_read_by($1)) order by ordinal, id", [scope.userId]),
     // A row with attempts = 0 was never sat; `mastery` is the best check ratio.
     db.query("select user_id, stage_id, mastery from stage_progress where attempts > 0 and user_id = any($1::uuid[])", [ids]),
     // A final blueprint's `by_act` key IS its grading period: Prelim is act 1.
@@ -55,8 +56,9 @@ export async function loadGradebookInput(db: Db, scope: StaffScope): Promise<Gra
     db.query(
       `select o.id, o.description
          from live_objectives o join stages s on s.id = o.stage_id
-        where o.graded and s.gradeable
-        order by s.ordinal, split_part(o.id, '.', 1), nullif(split_part(o.id, '.', 2), '')::int`,
+        where o.graded and s.gradeable and s.id in (select stages_read_by($1))
+        order by s.ordinal, s.id, split_part(o.id, '.', 1), nullif(split_part(o.id, '.', 2), '')::int`,
+      [scope.userId],
     ),
     // The best SUBMITTED sitting of each moon check; an open or voided one scores nothing.
     db.query(

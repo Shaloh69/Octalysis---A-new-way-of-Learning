@@ -6,6 +6,7 @@ import { withTransaction } from "../db.js";
 import type { Env } from "../env.js";
 import { toFigure } from "./figures.js";
 import { assertMayApprove } from "../approval.js";
+import { assertReadsStage } from "../scope.js";
 
 /**
  * `/content`: authoring status, the block editor, and planet-summary review.
@@ -93,7 +94,9 @@ export function registerContentRoutes(app: FastifyInstance, env: Env): void {
          from stages s
          left join stage_summaries ss on ss.stage_id = s.id
          left join chapter_drafts cd on cd.stage_id = s.id and cd.origin <> 'console'
-        order by s.ordinal`,
+        where s.id in (select stages_read_by($1)) -- CS2a: the books of the teacher's subjects
+        order by s.ordinal, s.id`,
+      [id.userId],
     );
 
     const stages = rows.map((r) => {
@@ -171,7 +174,9 @@ export function registerContentRoutes(app: FastifyInstance, env: Env): void {
          from stage_summaries ss
          join stages s on s.id = ss.stage_id
          left join profiles p on p.id = ss.reviewed_by
-        order by s.ordinal`,
+        where s.id in (select stages_read_by($1))
+        order by s.ordinal, s.id`,
+      [id.userId],
     );
     return reply.send({ summaries: rows.map(toSummary) });
   });
@@ -192,8 +197,8 @@ export function registerContentRoutes(app: FastifyInstance, env: Env): void {
       `select s.id, s.title, s.act, s.archetype, s.levels, s.gradeable, s.published,
               (select count(*)::int from content_blocks cb
                 where cb.stage_id = s.id and cb.meta->>'kind' in ('scaffold','planned')) as scaffold_blocks
-         from stages s where s.id = $1`,
-      [stageId],
+         from stages s where s.id = $1 and s.id in (select stages_read_by($2))`,
+      [stageId, id.userId],
     );
     const s = st[0];
     if (!s) throw errors.notFound("No such stage.");
@@ -303,9 +308,9 @@ export function registerContentRoutes(app: FastifyInstance, env: Env): void {
               p.full_name as editor
          from content_block_versions v
          left join profiles p on p.id = v.replaced_by
-        where v.block_id = $1
+        where v.block_id = $1 and v.stage_id in (select stages_read_by($2))
         order by v.version desc`,
-      [blockId],
+      [blockId, id.userId],
     );
     return reply.send({
       versions: rows.map((r) => ({
@@ -335,6 +340,7 @@ export function registerContentRoutes(app: FastifyInstance, env: Env): void {
     requireStaff(id);
     const stageId = (req.params as { stageId: string }).stageId;
     if (!STAGE_ID.test(stageId)) throw errors.notFound("No summary for that stage.");
+    await assertReadsStage(app.db, id.userId, stageId, "No summary for that stage."); // CS2a
     const parsed = z.object({ hash: z.string().min(1).max(128) }).safeParse(req.body);
     if (!parsed.success) throw errors.badRequest("An approval names the text it approves.");
 
@@ -384,6 +390,7 @@ export function registerContentRoutes(app: FastifyInstance, env: Env): void {
     requireStaff(id);
     const stageId = (req.params as { stageId: string }).stageId;
     if (!STAGE_ID.test(stageId)) throw errors.notFound("No summary for that stage.");
+    await assertReadsStage(app.db, id.userId, stageId, "No summary for that stage."); // CS2a
     const parsed = z.object({ reason: z.string().trim().min(3).max(500) }).safeParse(req.body);
     if (!parsed.success) {
       throw errors.badRequest("Sending a summary back needs a reason of at least 3 characters.");
@@ -438,6 +445,7 @@ export function registerChapterDraftRoutes(app: FastifyInstance, env: Env): void
     requireStaff(id);
     const stageId = (req.params as { stageId: string }).stageId;
     if (!STAGE_ID.test(stageId)) throw errors.notFound("No drafted text for that chapter.");
+    await assertReadsStage(app.db, id.userId, stageId, "No drafted text for that chapter."); // CS2a
     const parsed = z.object({ hash: z.string().min(1).max(128) }).safeParse(req.body);
     if (!parsed.success) throw errors.badRequest("An approval names the text it approves.");
 
@@ -502,6 +510,7 @@ export function registerChapterDraftRoutes(app: FastifyInstance, env: Env): void
     requireStaff(id);
     const stageId = (req.params as { stageId: string }).stageId;
     if (!STAGE_ID.test(stageId)) throw errors.notFound("No drafted text for that chapter.");
+    await assertReadsStage(app.db, id.userId, stageId, "No drafted text for that chapter."); // CS2a
     const parsed = z.object({ reason: z.string().trim().min(3).max(1000) }).safeParse(req.body);
     if (!parsed.success) throw errors.badRequest("Sending a chapter back needs a reason of at least 3 characters.");
 

@@ -52,7 +52,7 @@ export function registerJourneyRoutes(app: FastifyInstance, env: Env): void {
                 (select count(*)::int from items i
                   where i.objective_id = o.id and i.status = 'live') as live
            from live_objectives o join stages s on s.id = o.stage_id
-          where o.id = $2`,
+          where o.id = $2 and o.stage_id in (select stages_read_by($1))`, // CS2a: the student's book only
         [id.userId, objectiveId],
       );
       const moon = rows[0];
@@ -113,7 +113,7 @@ export function registerJourneyRoutes(app: FastifyInstance, env: Env): void {
                 (select count(*)::int from items i
                   where i.objective_id = o.id and i.status = 'live') as live
            from live_objectives o join stages s on s.id = o.stage_id
-          where o.id = $2`,
+          where o.id = $2 and o.stage_id in (select stages_read_by($1))`, // CS2a: the student's book only
         [id.userId, objectiveId],
       );
       const moon = rows[0];

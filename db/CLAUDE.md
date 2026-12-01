@@ -49,6 +49,19 @@ Every structural rule that CAN be a constraint SHOULD be a constraint. `run_inva
 rules a constraint cannot express. Do not write a checker for something a unique index already
 guarantees.
 
+## Every stage has a book (the twenty-fifth file, CS2a, 15 Oct 2026)
+
+`addendum-books.sql` (`docs/COURSE-STUDIO-PLAN.md` §6.4, §6.6): `stages.book_id` (not null; CPE 412's `'00'..'18'`
+on the 9th edition; a two-digit id inserted without a book gets it by trigger; any other id names its book, as
+`<book-key>-NN`), `ordinal` unique **per book**, and `content_subject_of()` reads the book. **`books_read_by(user)`
+is the one rule** for who reads which book: the admin every book; a teacher every book of a subject they hold a
+class of (ended or not); a student ONE book per subject, their un-ended class's **once it has a published
+chapter**, else the subject's default (instructor, 15 Oct: the deployment's BSCPE-2A was set to the empty 10th
+edition and keeps the 9th). Policies ask `my_books()` / `my_stages()` / `assessment_in_my_books()`; the API asks
+`stages_read_by()` (`services/api/src/scope.ts`, `bookFilter` / `assertReadsStage`). Progress is NOT filtered
+(ruled: old progress is kept, off the map). Never list stages, items, moons, drafts or checks without it.
+Tested by `books-rls.spec.ts` (166) and `books-api.spec.ts` (13).
+
 ## A class's own window on a stage check (the twenty-fourth file, 15 Oct 2026)
 
 `addendum-class-windows.sql` (T2 5.10, instructor: "Build it now"): `class_assessment_windows` (class, assessment;

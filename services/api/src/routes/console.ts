@@ -13,7 +13,7 @@ import { AuditQuery, type SystemAudit } from "@octa/contracts";
 import type { BucketStorage } from "../chat/storage.js";
 import { avatarsFor, generatedAvatar } from "../avatars.js";
 import {
-  assertReadsUser, assertWritesSection, assertWritesUser, attemptOwner, sectionFilter, staffScope,
+  assertReadsStage, assertReadsUser, assertWritesSection, assertWritesUser, attemptOwner, sectionFilter, staffScope,
 } from "../scope.js";
 import { presentInvariant, summariseRun, type InvariantRow } from "../audit/invariants.js";
 import { AUDIT_EXPORT_MAX, loadAuditExport, loadAuditPage, toAuditCsv } from "../audit/log.js";
@@ -446,9 +446,12 @@ export function registerConsoleRoutes(
     requireStaff(id);
     const scope = await staffScope(app.db, id);
 
+    // CS2a: the chapters of the books of the teacher's subjects (the admin: every book).
     const stages = await app.db.query(
-      "select id, title, ordinal from stages order by ordinal",
+      "select id, title, ordinal from stages where id in (select stages_read_by($1)) order by ordinal, id",
+      [id.userId],
     );
+    const stageIds = stages.rows.map((r) => r.id as string);
 
     const sp: unknown[] = [];
     const reach = sectionFilter(scope, "read", "p.section_id", sp);
@@ -474,8 +477,9 @@ export function registerConsoleRoutes(
          left join stage_locks sl
                 on sl.scope = 'user' and sl.scope_user_id = p.id and sl.stage_id = s.id
          left join profiles actor on actor.id = sl.actor_id
-        where p.student_id is not null and p.deleted_at is null and ${reach}`,
-      sp,
+        where p.student_id is not null and p.deleted_at is null and ${reach}
+          and s.id = any($${sp.length + 1}::text[])`,
+      [...sp, stageIds],
     );
 
     const secp: unknown[] = [];
@@ -636,6 +640,7 @@ export function registerConsoleRoutes(
       );
     }
     const b = body.data;
+    await assertReadsStage(app.db, id.userId, b.stageId); // CS2a: a chapter of the teacher's subjects' books
 
     // T2 (instructor, 9 Oct 2026): each teacher has their own set of locks. A lock for EVERYONE would
     // reach other teachers' students, so none is written any more: "All my classes" is a section lock
@@ -718,6 +723,7 @@ export function registerConsoleRoutes(
       );
     }
     const b = body.data;
+    for (const s of new Set(b.cells.map((c) => c.stageId))) await assertReadsStage(app.db, id.userId, s); // CS2a
 
     const userIds = [...new Set(b.cells.map((c) => c.userId))];
     const known = await app.db.query<{ id: string; section_id: string | null }>(
@@ -824,7 +830,8 @@ export function registerConsoleRoutes(
                 where i.objective_id = o.id and i.status = 'live') as questions
          from stages s join live_objectives o on o.stage_id = s.id
         where s.gradeable and s.published
-        order by s.ordinal,
+          and s.id in (select stages_read_by($1)) -- CS2a: the book this student's class takes
+        order by s.ordinal, s.id,
                  split_part(o.id, '.', 1), nullif(split_part(o.id, '.', 2), '')::int`,
       [userId],
     );

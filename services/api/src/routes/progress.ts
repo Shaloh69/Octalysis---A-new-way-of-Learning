@@ -18,6 +18,9 @@ import { authoringOf } from "./content.js";
  * check (a real student reads, sits a check, sees the next unlock).
  * `measuredOk` is never called "ready": the page says what is unmeasured.
  */
+// CS2a: the Prelim sentence is about CPE 412's own book, the 9th edition (db/addendum-books.sql).
+const CPE412_BOOK = "(select id from subject_books where subject_code = 'CPE 412' and edition = '9th')";
+
 export function registerProgressRoutes(app: FastifyInstance, env: Env): void {
   app.get("/api/v1/console/progress", async (req, reply) => {
     const id = await identityFrom(req, env);
@@ -28,7 +31,7 @@ export function registerProgressRoutes(app: FastifyInstance, env: Env): void {
               (select count(*)::int from content_blocks cb where cb.stage_id = s.id) as blocks,
               (select count(*)::int from content_blocks cb
                 where cb.stage_id = s.id and cb.meta->>'kind' in ('scaffold','planned')) as scaffold_blocks
-         from stages s where s.act = 1 order by s.ordinal`,
+         from stages s where s.act = 1 and s.book_id = ${CPE412_BOOK} order by s.ordinal`,
     );
     // The act-1 bank: every current question of stages 01-04, live or not.
     // Retired versions are history, not bank.
@@ -37,7 +40,7 @@ export function registerProgressRoutes(app: FastifyInstance, env: Env): void {
               count(*) filter (where i.status <> 'retired')::int as bank,
               count(*) filter (where i.status = 'review')::int as review,
               count(*) filter (where i.status = 'draft')::int as draft
-         from items i join stages s on s.id = i.stage_id where s.act = 1`,
+         from items i join stages s on s.id = i.stage_id where s.act = 1 and s.book_id = ${CPE412_BOOK}`,
     );
     const inv = await app.db.query(
       `select count(*) filter (where severity = 'fail' and offending_count::int > 0)::int as failures,

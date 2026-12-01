@@ -155,7 +155,7 @@ Battery Saver) all apply unchanged.
 5. **Seen:** captures of L0, L1, the zoom mid-way and L2, at 1440 and 380,
    opened and looked at; reduced motion and no-WebGL captured too.
 
-## 6. CS2 = T3, the data side — plan v1, 15 Oct 2026 — **RULED the same day (§6.6); nothing built**
+## 6. CS2 = T3, the data side — plan v1, 15 Oct 2026 — **RULED the same day (§6.6); CS2a BUILT**
 
 §5 and §5a own what a student SEES (the galaxy, the zoom, the LOD). This section is what the data must
 become first, with ruling 4 (9 Oct 2026, `TEACHERS-AND-SUBJECTS-PLAN.md` §5.9): **the Prelim, Midterm and
@@ -235,8 +235,29 @@ six; `.claude/rules/assistant.md`), and that app does not exist yet. So:
 | **CS2d** | per-book stage and moon checks; exams per subject from the default book's bank |
 | **CS2e** | the student galaxy (§5, §5a) |
 
-**Still to ask before CS2b:** the size cap for a book PDF (the free tier holds 1 GB in all, shared with chat
-attachments and pictures), and whether a scanned PDF (images, no text layer) must be read too (that needs OCR).
+**Asked and ruled, 15 Oct 2026 (later, question tool):**
+
+5. **A teacher reads every book of their subjects** (any class of the subject, ended or not), nothing of another
+   subject's; the admin reads every book. (Matches the approval rule; lets CS2b show a new book before a class takes it.)
+6. **A class moved to another book: the student's old progress is kept, off the map.** Rows are never edited;
+   the map lists the current book; the gradebook and record still read the old rows.
+7. **A class's book counts only once it has a published chapter**; until then its students read the subject's
+   default. (Found on the deployment: BSCPE-2A, 1 student, set to the empty 10th edition on 9 Oct.)
+8. **CS2b: a book PDF is capped at 50 MB.**
+9. **CS2b: a scanned PDF must be read too: OCR it.** This changes CS2b's plan: text extraction falls back to OCR
+   when a page has no text layer (an engine such as Tesseract, in the API or the teacher's app; quotes from an
+   OCR'd page cannot be verified verbatim as reliably, so a draft drawn from one says so). Plan it before building.
+
+**CS2a BUILT the same day** (the twenty-fifth SQL file `addendum-books.sql`, on the deployment before the code):
+`stages.book_id`, `ordinal` unique per book, `content_subject_of()` a lookup, `books_read_by()` the one rule,
+eleven policies and every API listing that names a stage asking it (`db/CLAUDE.md`). Tests red first:
+`books-rls.spec.ts` 166 (74 red with the column alone; mutation: the teacher branch widened turned 63 red),
+`books-api.spec.ts` 13 (every one red against the old routes). Nothing a CPE 412 student sees changed: every
+section's student reads 19 stages on the deployment, as before.
+
+**Not in CS2a, noted for CS2b-d:** contracts' `StageId` and the routes' `STAGE_ID` / moon-id regexes accept
+`'NN'` only, and `figures.id` must start `NN-`, so a `<book-key>-NN` chapter cannot yet be opened, edited or
+drawn through the API; the exams' live pool is still every book's (CS2d: the default book's only).
 
 ## 4. Order (APPROVED, 7 Oct 2026, night)
 

@@ -3,7 +3,8 @@ import { MoonAddBody, MoonPendingBody, MoonsPublishBody } from "@octa/contracts"
 import { identityFrom, requireStaff } from "../auth.js";
 import { assertMayApprove } from "../approval.js";
 import { errors } from "../errors.js";
-import { withTransaction } from "../db.js";
+import { withTransaction, type Db } from "../db.js";
+import { assertReadsStage } from "../scope.js";
 import type { Env } from "../env.js";
 import {
   DryRun, MOON_ID, addMoon, discardPending, getMoons, publishMoons, removeDraft, savePending,
@@ -29,14 +30,17 @@ import {
 
 const STAGE_ID = /^\d{2}$/;
 
-function stageOf(req: { params: unknown }): string {
+// CS2a: a chapter of a book outside the teacher's subjects does not exist to them.
+async function stageOf(db: Db, req: { params: unknown }, userId: string): Promise<string> {
   const stageId = (req.params as { stageId: string }).stageId;
   if (!STAGE_ID.test(stageId)) throw errors.notFound("No such stage.");
+  await assertReadsStage(db, userId, stageId, "No such stage.");
   return stageId;
 }
-function moonOf(req: { params: unknown }): string {
+async function moonOf(db: Db, req: { params: unknown }, userId: string): Promise<string> {
   const id = (req.params as { id: string }).id;
   if (!MOON_ID.test(id)) throw errors.notFound("No such moon.");
+  await assertReadsStage(db, userId, id.split(".")[0]!, "No such moon."); // CS2a: a moon's id begins with its stage's
   return id;
 }
 
@@ -44,13 +48,13 @@ export function registerMoonRoutes(app: FastifyInstance, env: Env): void {
   app.get("/api/v1/console/content/:stageId/moons", async (req, reply) => {
     const id = await identityFrom(req, env);
     requireStaff(id);
-    return reply.send(await getMoons(app.db, stageOf(req)));
+    return reply.send(await getMoons(app.db, await stageOf(app.db, req, id.userId)));
   });
 
   app.post("/api/v1/console/content/:stageId/moons", async (req, reply) => {
     const id = await identityFrom(req, env);
     requireStaff(id);
-    const stageId = stageOf(req);
+    const stageId = await stageOf(app.db, req, id.userId);
     const parsed = MoonAddBody.safeParse(req.body);
     if (!parsed.success) {
       throw errors.badRequest("A moon needs a sentence of at least a few words, a bloom level, a level from 0 to 6 and read, trace or build.");
@@ -62,7 +66,7 @@ export function registerMoonRoutes(app: FastifyInstance, env: Env): void {
   app.put("/api/v1/console/content/moons/:id/pending", async (req, reply) => {
     const id = await identityFrom(req, env);
     requireStaff(id);
-    const moonId = moonOf(req);
+    const moonId = await moonOf(app.db, req, id.userId);
     const parsed = MoonPendingBody.safeParse(req.body);
     if (!parsed.success) {
       throw errors.badRequest("Saving a change to a moon needs the version you opened and either its new wording, level, competency and bloom level, or a retirement.");
@@ -74,7 +78,7 @@ export function registerMoonRoutes(app: FastifyInstance, env: Env): void {
   app.delete("/api/v1/console/content/moons/:id/pending", async (req, reply) => {
     const id = await identityFrom(req, env);
     requireStaff(id);
-    const moonId = moonOf(req);
+    const moonId = await moonOf(app.db, req, id.userId);
     const gone = await withTransaction(app.db, (client) => discardPending(client, moonId, id.userId));
     return reply.send({ ok: true, ...gone });
   });
@@ -82,7 +86,7 @@ export function registerMoonRoutes(app: FastifyInstance, env: Env): void {
   app.delete("/api/v1/console/content/moons/:id", async (req, reply) => {
     const id = await identityFrom(req, env);
     requireStaff(id);
-    const moonId = moonOf(req);
+    const moonId = await moonOf(app.db, req, id.userId);
     await withTransaction(app.db, (client) => removeDraft(client, moonId, id.userId));
     return reply.send({ ok: true });
   });
@@ -90,7 +94,7 @@ export function registerMoonRoutes(app: FastifyInstance, env: Env): void {
   app.post("/api/v1/console/content/:stageId/moons/publish", async (req, reply) => {
     const id = await identityFrom(req, env);
     requireStaff(id);
-    const stageId = stageOf(req);
+    const stageId = await stageOf(app.db, req, id.userId);
     const parsed = MoonsPublishBody.safeParse(req.body);
     if (!parsed.success) throw errors.badRequest("Publishing names the moons, the state you read, and says in a few words what changed.");
     try {

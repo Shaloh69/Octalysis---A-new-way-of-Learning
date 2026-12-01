@@ -1,0 +1,11 @@
+import pg from "pg";
+import { readFileSync } from "node:fs";
+const env = Object.fromEntries(readFileSync(".env","utf8").split(/\r?\n/).filter(l=>/^[A-Z_]+=/.test(l)).map(l=>{const i=l.indexOf("=");return [l.slice(0,i), l.slice(i+1).replace(/^"|"$/g,"")];}));
+const c = new pg.Client({ connectionString: env.SUPABASE_DB_SESSION, ssl: { rejectUnauthorized: false } });
+await c.connect();
+await c.query("begin read only");
+console.log((await c.query("select c.subject_code, s.code, c.book_id, b.edition, c.ended_at is not null as ended from classes c join sections s on s.id=c.section_id left join subject_books b on b.id=c.book_id order by s.code")).rows);
+console.log((await c.query("select subject_code, edition, is_default from subject_books")).rows);
+console.log((await c.query("select count(*) n, min(ordinal), max(ordinal) from stages")).rows);
+console.log((await c.query("select conname from pg_constraint where conrelid='stages'::regclass")).rows);
+await c.query("rollback"); await c.end();

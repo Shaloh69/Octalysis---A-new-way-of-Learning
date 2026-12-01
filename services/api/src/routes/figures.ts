@@ -53,8 +53,9 @@ export function registerFigureRoutes(app: FastifyInstance, env: Env): void {
 
     const result = await withTransaction(app.db, async (client) => {
       const { rows } = await client.query(
-        "select svg, svg_hash, status, stage_id, authored_by::text as authored_by from figures where id = $1 for update",
-        [figureId],
+        // CS2a: another subject's figure does not exist to this teacher.
+        "select svg, svg_hash, status, stage_id, authored_by::text as authored_by from figures where id = $1 and stage_id in (select stages_read_by($2)) for update",
+        [figureId, id.userId],
       );
       const cur = rows[0];
       if (!cur) throw errors.notFound("No such figure.");
@@ -95,7 +96,10 @@ export function registerFigureRoutes(app: FastifyInstance, env: Env): void {
     if (!parsed.success) throw errors.badRequest("Sending a figure back needs a reason of at least 3 characters.");
 
     await withTransaction(app.db, async (client) => {
-      const { rows } = await client.query("select status from figures where id = $1 for update", [figureId]);
+      const { rows } = await client.query(
+        "select status from figures where id = $1 and stage_id in (select stages_read_by($2)) for update",
+        [figureId, id.userId],
+      );
       if (!rows[0]) throw errors.notFound("No such figure.");
       await client.query(
         `update figures

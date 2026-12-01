@@ -1,0 +1,12 @@
+import { readFileSync } from "node:fs";
+import pg from "pg";
+const env = Object.fromEntries(readFileSync(".env", "utf8").split(/\r?\n/).filter(l => /^[A-Z_]+=/.test(l)).map(l => { const i = l.indexOf("="); return [l.slice(0, i), l.slice(i + 1).replace(/^["']|["']$/g, "")]; }));
+if (!env.SUPABASE_URL.includes("ddvxkbcelpqydnjkffdr")) process.exit(1);
+const c = new pg.Client({ connectionString: env.SUPABASE_DB_SESSION, ssl: { rejectUnauthorized: false } });
+await c.connect();
+const id = (await c.query("select id from auth.users where email = 'testpic-a@example.com'")).rows[0]?.id;
+const r = await fetch(`${env.SUPABASE_URL}/auth/v1/admin/users/${id}`, { method: "PUT", headers: { apikey: env.SUPABASE_SERVICE_ROLE_KEY, authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`, "content-type": "application/json" }, body: JSON.stringify({ ban_duration: "876000h" }) });
+console.log("banned A:", r.status);
+const bad = await c.query("select count(*)::int n from run_invariants() where status in ('fail','failed')").catch(() => null);
+console.log("invariants:", JSON.stringify(bad?.rows));
+await c.end();

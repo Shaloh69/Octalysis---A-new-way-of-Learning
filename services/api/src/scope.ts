@@ -65,6 +65,26 @@ export function sectionFilter(
   return `${col} = any($${params.length}::uuid[])`;
 }
 
+/**
+ * CS2a: which BOOK an account reads (docs/COURSE-STUDIO-PLAN.md §6.4; db/addendum-books.sql). The rule is
+ * the database's `books_read_by()`: the admin every book, a teacher every book of a subject they hold a class
+ * of, a student their class's book per subject (else the subject's default). This is the API's door to it,
+ * as `sectionFilter` is to T2's: a SQL predicate on a stage-id column, its parameter appended to `params`.
+ */
+export function bookFilter(col: string, userId: string, params: unknown[]): string {
+  params.push(userId);
+  return `${col} in (select stages_read_by($${params.length}::uuid))`;
+}
+
+/** Throws NOT FOUND unless the account reads this stage's book: another book's chapter does not exist to them. */
+export async function assertReadsStage(db: Db, userId: string, stageId: string, what = "That stage does not exist."): Promise<void> {
+  const { rows } = await db.query<{ ok: boolean }>(
+    "select exists (select 1 from stages_read_by($1::uuid) s where s = $2) as ok",
+    [userId, stageId],
+  );
+  if (rows[0]?.ok !== true) throw errors.notFound(what);
+}
+
 /** The section a user is in (null: none, or no such user). */
 async function sectionOf(db: Db, userId: string): Promise<{ found: boolean; section: string | null }> {
   const { rows } = await db.query<{ section_id: string | null }>(

@@ -107,6 +107,10 @@ export async function resetAll(): Promise<void> {
     -- books are the addendum's seed and stay.
     delete from classes            where true;
     delete from teacher_directory  where true;
+    -- Another book's chapters (CS2a, 15 Oct 2026: '<book>-NN'), before their book;
+    -- figures and drafts cascade with them. CPE 412's '00'..'18' stay.
+    delete from figures            where stage_id !~ '^[0-9]{2}$';
+    delete from stages             where id !~ '^[0-9]{2}$';
     delete from subject_books      where subject_code <> 'CPE 412';
     delete from subjects           where code <> 'CPE 412';
     delete from profiles           where true;

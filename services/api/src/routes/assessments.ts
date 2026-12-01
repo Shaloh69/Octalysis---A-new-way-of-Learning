@@ -2,7 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { identityFrom, requireStaff } from "../auth.js";
 import { errors } from "../errors.js";
-import { assertWritesSection, sectionFilter, staffScope, type StaffScope } from "../scope.js";
+import { assertWritesSection, bookFilter, sectionFilter, staffScope, type StaffScope } from "../scope.js";
 import { withTransaction } from "../db.js";
 import type { Env } from "../env.js";
 import { mintSalt } from "../repo/salt.js";
@@ -185,6 +185,8 @@ export function registerAssessmentRoutes(app: FastifyInstance, env: Env): void {
         -- and no grade, so it has no row on this page.
         where b.scope not in ('objective', 'moon')
           and (a.section_id is null or ${paperReach})
+          -- CS2a: a stage check of a book outside the teacher's subjects is not theirs to see
+          and (b.stage_id is null or ${bookFilter("b.stage_id", id.userId, lp)})
         order by a.created_at desc`,
       lp,
     );
@@ -199,7 +201,10 @@ export function registerAssessmentRoutes(app: FastifyInstance, env: Env): void {
 
     const blueprints = await app.db.query(
       `select id, name, scope, stage_id, total_items, constraints
-         from blueprints where scope not in ('objective', 'moon') order by scope, name`,
+         from blueprints where scope not in ('objective', 'moon')
+          and (stage_id is null or stage_id in (select stages_read_by($1)))
+        order by scope, name`,
+      [id.userId],
     );
 
     // T2 5.10: the classes this actor reads, and each class's own window on a stage check.
@@ -296,8 +301,9 @@ export function registerAssessmentRoutes(app: FastifyInstance, env: Env): void {
     const blueprintId = (req.params as { id: string }).id;
 
     const bp = await app.db.query(
-      "select id, name, scope, stage_id, total_items, constraints from blueprints where id = $1",
-      [blueprintId],
+      `select id, name, scope, stage_id, total_items, constraints from blueprints
+        where id = $1 and (stage_id is null or stage_id in (select stages_read_by($2)))`,
+      [blueprintId, id.userId],
     );
     if (bp.rows.length === 0) throw errors.notFound("No such blueprint.");
     const b = bp.rows[0]!;
@@ -334,8 +340,9 @@ export function registerAssessmentRoutes(app: FastifyInstance, env: Env): void {
     const created = await withTransaction(app.db, async (client) => {
       // A journey's blueprint is the API's own (3.7a), never a teacher's exam.
       const bp = await client.query(
-        "select id from blueprints where id = $1 and scope not in ('objective', 'moon')",
-        [b.blueprintId],
+        `select id from blueprints where id = $1 and scope not in ('objective', 'moon')
+            and (stage_id is null or stage_id in (select stages_read_by($2)))`, // CS2a
+        [b.blueprintId, id.userId],
       );
       if (bp.rows.length === 0) throw errors.notFound("No such blueprint.");
       if (b.sectionId) {
@@ -416,8 +423,10 @@ export function registerAssessmentRoutes(app: FastifyInstance, env: Env): void {
 
     if (!z.string().uuid().safeParse(assessmentId).success) throw errors.notFound("No such assessment.");
     const cur = await app.db.query(
-      "select title, opens_at, closes_at, attempts_allowed, section_id::text as section_id from assessments where id = $1",
-      [assessmentId],
+      `select a.title, a.opens_at, a.closes_at, a.attempts_allowed, a.section_id::text as section_id
+         from assessments a join blueprints b on b.id = a.blueprint_id
+        where a.id = $1 and (b.stage_id is null or b.stage_id in (select stages_read_by($2)))`, // CS2a
+      [assessmentId, id.userId],
     );
     if (cur.rows.length === 0) throw errors.notFound("No such assessment.");
     const before = cur.rows[0]!;
@@ -519,8 +528,9 @@ export function registerAssessmentRoutes(app: FastifyInstance, env: Env): void {
     const a = (
       await app.db.query(
         `select a.title, a.section_id, b.scope, b.stage_id from assessments a
-           join blueprints b on b.id = a.blueprint_id where a.id = $1`,
-        [p.id],
+           join blueprints b on b.id = a.blueprint_id
+          where a.id = $1 and (b.stage_id is null or b.stage_id in (select stages_read_by($2)))`, // CS2a
+        [p.id, id.userId],
       )
     ).rows[0];
     if (!a) throw errors.notFound("No such assessment.");

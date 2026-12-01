@@ -6,6 +6,7 @@ import {
   type ItemFile,
 } from "@octa/contracts";
 import { identityFrom, requireStaff } from "../auth.js";
+import { assertReadsStage } from "../scope.js";
 import { errors } from "../errors.js";
 import { assertMayApprove } from "../approval.js";
 import { withTransaction } from "../db.js";
@@ -218,13 +219,16 @@ export function registerItemRoutes(app: FastifyInstance, env: Env): void {
         where ($1::text is null or i.stage_id = $1)
           and ($2::text is null or i.status = $2::item_status)
           and ($3::bool is null or coalesce(st.flagged, false) = $3::bool)
+          and i.stage_id in (select stages_read_by($5)) -- CS2a: the books of the teacher's subjects
         order by i.stage_id, i.slug, i.version desc
         limit $4`,
-      [stageId ?? null, status ?? null, flagged === undefined ? null : flagged === "true", limit],
+      [stageId ?? null, status ?? null, flagged === undefined ? null : flagged === "true", limit, id.userId],
     );
 
     const summary = await app.db.query(
-      `select i.status::text as status, count(*)::int as n from items i group by i.status`,
+      `select i.status::text as status, count(*)::int as n from items i
+        where i.stage_id in (select stages_read_by($1)) group by i.status`,
+      [id.userId],
     );
 
     return reply.send({
@@ -282,8 +286,8 @@ export function registerItemRoutes(app: FastifyInstance, env: Env): void {
     const { rows } = await app.db.query(
       `select id, slug, stage_id, objective_id, type, bloom, stem_template,
               solver_ref, correct_spec, distractor_pool, rationale_template, figure_id
-         from items where id = $1`,
-      [itemId],
+         from items where id = $1 and stage_id in (select stages_read_by($2))`,
+      [itemId, id.userId],
     );
     if (rows.length === 0) throw errors.notFound("No such item.");
 
@@ -335,6 +339,7 @@ export function registerItemRoutes(app: FastifyInstance, env: Env): void {
       throw errors.badRequest("That item could not be read. Check the required fields.");
     }
     const f = body.data;
+    await assertReadsStage(app.db, id.userId, f.stageId); // CS2a: only into a book of the teacher's subjects
 
     const { rows } = await app.db.query(
       `insert into items
@@ -382,6 +387,8 @@ export function registerItemRoutes(app: FastifyInstance, env: Env): void {
       const cur = await client.query("select * from items where id = $1 for update", [itemId]);
       if (cur.rows.length === 0) throw errors.notFound("No such item.");
       const old = cur.rows[0]!;
+      await assertReadsStage(app.db, id.userId, old.stage_id as string, "No such item.");
+      if (body.data.stageId) await assertReadsStage(app.db, id.userId, body.data.stageId);
 
       const next = await client.query(
         `select coalesce(max(version), 0) + 1 as v from items where family_id = $1`,
@@ -468,8 +475,8 @@ export function registerItemRoutes(app: FastifyInstance, env: Env): void {
       `select i.status, i.author_id, i.stage_id, i.type, i.correct_spec, i.figure_id,
               f.approved_svg is not null as figure_served
          from items i left join figures f on f.id = i.figure_id
-        where i.id = $1`,
-      [itemId],
+        where i.id = $1 and i.stage_id in (select stages_read_by($2))`,
+      [itemId, id.userId],
     );
     if (cur.rows.length === 0) throw errors.notFound("No such item.");
     const item = cur.rows[0]!;
@@ -560,8 +567,9 @@ export function registerItemRoutes(app: FastifyInstance, env: Env): void {
 
     const result = await withTransaction(app.db, async (client) => {
       const cur = await client.query(
-        "select id, status::text as status from items where id = any($1::uuid[]) for update",
-        [ids],
+        // CS2a: another subject's question is "no such item" here, as everywhere.
+        "select id, status::text as status from items where id = any($1::uuid[]) and stage_id in (select stages_read_by($2)) for update",
+        [ids, id.userId],
       );
       const status = new Map(cur.rows.map((r) => [r.id as string, r.status as string]));
       const moved: string[] = [];
@@ -619,6 +627,16 @@ export function registerItemRoutes(app: FastifyInstance, env: Env): void {
         );
       }
       const { dryRun, file } = body.data;
+      // CS2a: a file may only write into the books of the importer's subjects. (A stage that does not exist at
+      // all is the plan's to call invalid, row by row.)
+      const named = [...new Set(file.items.map((i) => i.stageId ?? file.stageId).filter((s): s is string => !!s))];
+      const foreign = await app.db.query<{ id: string }>(
+        "select id from stages where id = any($1::text[]) and id not in (select stages_read_by($2))",
+        [named, id.userId],
+      );
+      if (foreign.rows.length > 0) {
+        throw errors.notFound(`There is no stage ${foreign.rows[0]!.id} in your subjects' books.`);
+      }
 
       if (dryRun) {
         const rows = await planAgainstBank(app.db, file, env);
@@ -721,9 +739,9 @@ export function registerItemRoutes(app: FastifyInstance, env: Env): void {
     const { rows } = await app.db.query(
       `select slug, stage_id, objective_id, type::text as type, bloom, target_difficulty,
               stem_template, solver_ref, correct_spec, distractor_pool, rationale_template
-         from items where id = any($1::uuid[])
+         from items where id = any($1::uuid[]) and stage_id in (select stages_read_by($2))
         order by stage_id, slug, version desc`,
-      [body.data.ids],
+      [body.data.ids, id.userId],
     );
 
     return reply.send({

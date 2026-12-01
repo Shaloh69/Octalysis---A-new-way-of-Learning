@@ -3,7 +3,8 @@ import { WorkingCopyPublishBody, WorkingCopyPutBody } from "@octa/contracts";
 import { identityFrom, requireStaff } from "../auth.js";
 import { assertMayApprove } from "../approval.js";
 import { errors } from "../errors.js";
-import { withTransaction } from "../db.js";
+import { withTransaction, type Db } from "../db.js";
+import { assertReadsStage } from "../scope.js";
 import type { Env } from "../env.js";
 import { discardWorkingCopy, getWorkingCopy, publishWorkingCopy, saveWorkingCopy } from "../working-copy.js";
 
@@ -24,9 +25,11 @@ import { discardWorkingCopy, getWorkingCopy, publishWorkingCopy, saveWorkingCopy
 
 const STAGE_ID = /^\d{2}$/;
 
-function stageOf(req: { params: unknown }): string {
+// CS2a: a chapter of a book outside the teacher's subjects does not exist to them.
+async function stageOf(db: Db, req: { params: unknown }, userId: string): Promise<string> {
   const stageId = (req.params as { stageId: string }).stageId;
   if (!STAGE_ID.test(stageId)) throw errors.notFound("No such stage.");
+  await assertReadsStage(db, userId, stageId, "No such stage.");
   return stageId;
 }
 
@@ -34,13 +37,13 @@ export function registerWorkingCopyRoutes(app: FastifyInstance, env: Env): void 
   app.get("/api/v1/console/content/:stageId/working", async (req, reply) => {
     const id = await identityFrom(req, env);
     requireStaff(id);
-    return reply.send(await getWorkingCopy(app.db, stageOf(req)));
+    return reply.send(await getWorkingCopy(app.db, await stageOf(app.db, req, id.userId)));
   });
 
   app.put("/api/v1/console/content/:stageId/working", async (req, reply) => {
     const id = await identityFrom(req, env);
     requireStaff(id);
-    const stageId = stageOf(req);
+    const stageId = await stageOf(app.db, req, id.userId);
     const parsed = WorkingCopyPutBody.safeParse(req.body);
     if (!parsed.success) {
       throw errors.badRequest(
@@ -54,7 +57,7 @@ export function registerWorkingCopyRoutes(app: FastifyInstance, env: Env): void 
   app.delete("/api/v1/console/content/:stageId/working", async (req, reply) => {
     const id = await identityFrom(req, env);
     requireStaff(id);
-    const stageId = stageOf(req);
+    const stageId = await stageOf(app.db, req, id.userId);
     const gone = await withTransaction(app.db, async (client) => {
       const r = await discardWorkingCopy(client, stageId);
       await client.query(
@@ -69,7 +72,7 @@ export function registerWorkingCopyRoutes(app: FastifyInstance, env: Env): void 
   app.post("/api/v1/console/content/:stageId/publish", async (req, reply) => {
     const id = await identityFrom(req, env);
     requireStaff(id);
-    const stageId = stageOf(req);
+    const stageId = await stageOf(app.db, req, id.userId);
     const parsed = WorkingCopyPublishBody.safeParse(req.body);
     if (!parsed.success) throw errors.badRequest("Publishing names the draft you read and says, in a few words, what changed.");
     try {

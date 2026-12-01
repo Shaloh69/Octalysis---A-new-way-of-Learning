@@ -1,0 +1,20 @@
+// Scratch: open BlockNote's AI menu (type "/ai" at the end of the document) and capture it.
+import { chromium } from "@playwright/test";
+const [, , out, width] = process.argv;
+const browser = await chromium.launch();
+const page = await browser.newPage({ viewport: { width: Number(width), height: Number(width) < 600 ? 800 : 900 } });
+const res = await page.goto("https://www.blocknotejs.org/examples/ai/minimal", { waitUntil: "networkidle", timeout: 60000 });
+console.log("status", res?.status());
+const editor = page.locator("[contenteditable=true]").first();
+await editor.scrollIntoViewIfNeeded();
+await editor.click();
+await page.keyboard.press("Control+End");
+await page.keyboard.press("Enter");
+await page.keyboard.type("/ai", { delay: 80 });
+await page.waitForTimeout(1200);
+await page.keyboard.press("Enter");
+await page.waitForTimeout(1500);
+const menu = page.locator("[class*=ai], [data-ai], [class*=AIMenu]").first();
+console.log("ai elements:", await page.locator("[class*=ai-menu], [class*=AIMenu], [class*=bn-ai]").count());
+await page.screenshot({ path: out });
+await browser.close();

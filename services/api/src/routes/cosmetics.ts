@@ -193,8 +193,8 @@ export function registerCosmeticRoutes(app: FastifyInstance, env: Env): void {
     // (`routes/stages.ts`): published, or anything for staff. Read-only, and
     // the ids are the only column read.
     const { rows } = await app.db.query<{ id: string }>(
-      `select id from stages where published or $1 order by ordinal`,
-      [isStaff(id)],
+      `select id from stages where (published or $1) and id in (select stages_read_by($2)) order by ordinal, id`,
+      [isStaff(id), id.userId],
     );
     const planetBiomes: Record<string, Biome> = {};
     for (const r of rows) planetBiomes[r.id] = derivePlanetBiome(key, r.id);
